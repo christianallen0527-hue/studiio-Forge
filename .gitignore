@@ -13,6 +13,8 @@ test/raw/
 data/learning/samples/
 data/setup/machine.json
 data/setup/last_report.json
+# Local album libraries stay on the Mac, not in git
+/albums/
 # Keep Cursor cloud env + project rules in git; ignore local-only cursor junk
 .cursor/*
 !.cursor/environment.json

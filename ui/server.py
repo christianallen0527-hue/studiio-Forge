@@ -1111,6 +1111,43 @@ def setup_run():
     return jsonify(ok=True, text=report.get("text") or "", report=report)
 
 
+@app.route("/api/album/stages")
+def album_stages():
+    from album.stages import STAGES
+    return jsonify(stages=list(STAGES))
+
+
+@app.route("/api/album/stage", methods=["POST"])
+def album_stage():
+    from album.stages import run_stage
+    data = request.get_json(force=True, silent=True) or {}
+    stage = str(data.get("stage") or "")
+    result = run_stage(stage, data)
+    return jsonify(result), (200 if result.get("ok") else 400)
+
+
+@app.route("/api/album/social/approve", methods=["POST"])
+def album_social_approve():
+    from album.stages import run_stage
+    data = request.get_json(force=True, silent=True) or {}
+    data["stage"] = "social"
+    if not data.get("approve"):
+        return jsonify(ok=False, error="approve id required"), 400
+    return jsonify(run_stage("social", data))
+
+
+@app.route("/api/album/social/publish", methods=["POST"])
+def album_social_publish():
+    from album.stages import run_stage
+    data = request.get_json(force=True, silent=True) or {}
+    data["stage"] = "social"
+    if not data.get("publish"):
+        return jsonify(ok=False, error="publish id required", posted=False), 400
+    result = run_stage("social", data)
+    result["posted"] = False
+    return jsonify(result), 403 if not result.get("ok") else 200
+
+
 @app.route("/api/thumb")
 def thumb():
     """A single representative frame for a review card. Optional, best-effort:

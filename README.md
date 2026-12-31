@@ -169,6 +169,17 @@ After that, every run also produces `episode.srt` and the vertical `shorts/`.
 - Jobs and reviews are saved under `ui/jobs/_state/` and survive a UI restart.
 - Only one edit job runs at a time; later jobs wait in a queue.
 
+## Album studio
+
+The same app can build an album, music videos, and a release package. Open the UI and choose **Album studio**, or run one stage at a time:
+
+```bash
+./.venv/bin/python -m album library --album "Night Songs" --song "First Light"
+./.venv/bin/pip install -r requirements-music.txt   # optional analysis, MIDI, stems, tags
+```
+
+Social posts are drafts until approved in the UI. Distribution packages are for manual upload. Suno Studio exports go in the `suno-exports` watch folder.
+
 ## For developers
 
 - Core edit math is unit-tested without any media: `./.venv/bin/python selftest.py`.

@@ -18,6 +18,8 @@ jobs:
           pip install -r requirements.txt
           pip install ruff
       - name: Lint
-        run: ruff check autoedit ui edit.py selftest.py
+        run: ruff check autoedit album ui edit.py selftest.py album_selftest.py
       - name: Self-tests
-        run: python selftest.py
+        run: |
+          python selftest.py
+          python album_selftest.py
