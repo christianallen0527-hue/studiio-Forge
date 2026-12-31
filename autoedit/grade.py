@@ -6,7 +6,7 @@ the cast, add a filmic mid-curve and a touch of saturation.
 
 The *same* transform is emitted two ways so both engines match:
   * `ffmpeg_filter()` — a filter chain for the ffmpeg operator/assemble path.
-  * `write_cube()`    — a 3D .cube LUT for the Resolve render path (SetLUT).
+  * `write_cube()`    — a 3D .cube LUT for an external finishing app.
 """
 
 from __future__ import annotations

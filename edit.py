@@ -59,8 +59,7 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     _rc = main()
-    # Resolve's Python module can segfault during normal interpreter teardown;
-    # flush and hard-exit so automated/hands-off runs always return a clean code.
+    # Flush and hard-exit so automated/hands-off runs always return a clean code.
     sys.stdout.flush()
     sys.stderr.flush()
     os._exit(_rc)

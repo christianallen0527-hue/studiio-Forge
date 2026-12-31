@@ -27,16 +27,12 @@ from flask import Flask, abort, jsonify, request, send_file, session
 
 ROOT = Path(__file__).resolve().parent.parent          # auto-edit-forge/
 UI_DIR = Path(__file__).resolve().parent
+if str(UI_DIR) not in sys.path:
+    sys.path.insert(0, str(UI_DIR))
+import jobstore  # noqa: E402
 
 _venv_py = ROOT / ".venv" / "bin" / "python"
 PY = str(_venv_py) if _venv_py.exists() else sys.executable
-
-RESOLVE_ENV = {
-    "RESOLVE_SCRIPT_API": "/Library/Application Support/Blackmagic Design/"
-                          "DaVinci Resolve/Developer/Scripting",
-    "RESOLVE_SCRIPT_LIB": "/Applications/DaVinci Resolve/DaVinci Resolve.app/"
-                          "Contents/Libraries/Fusion/fusionscript.so",
-}
 
 VIDEO_EXT = {".mov", ".mp4", ".braw", ".mxf", ".m4v", ".avi", ".mts"}
 AUDIO_EXT = {".wav", ".aif", ".aiff", ".m4a", ".mp3", ".flac"}
@@ -44,6 +40,9 @@ AUDIO_EXT = {".wav", ".aif", ".aiff", ".m4a", ".mp3", ".flac"}
 JOBS: dict[str, dict] = {}
 REVIEWS: dict[str, dict] = {}
 STATE_LOCK = threading.RLock()
+JOB_WAKE = threading.Event()
+_JOB_WORKER_STARTED = False
+STORE = jobstore.JobStore(UI_DIR / "jobs" / "_state")
 app = Flask(__name__, static_folder=str(UI_DIR), static_url_path="")
 
 # Authentication is deliberately opt-in for the loopback-only local app. When
@@ -178,6 +177,29 @@ JOBS_DIR = _resolve_jobs_dir()
 THUMBS_DIR = JOBS_DIR / "_thumbs"
 THUMBS_DIR.mkdir(parents=True, exist_ok=True)
 
+
+def _persist_jobs() -> None:
+    STORE.save_jobs(JOBS)
+
+
+def _persist_reviews() -> None:
+    STORE.save_reviews(REVIEWS)
+
+
+def _restore_state() -> None:
+    loaded_jobs = jobstore.mark_interrupted(STORE.load_jobs())
+    loaded_reviews = jobstore.mark_interrupted(
+        STORE.load_reviews(), queued_ok=False)
+    JOBS.clear()
+    JOBS.update(loaded_jobs)
+    REVIEWS.clear()
+    REVIEWS.update(loaded_reviews)
+    _persist_jobs()
+    _persist_reviews()
+
+
+_restore_state()
+
 INGEST_CFG = UI_DIR / "ingest.json"
 INGEST_LOG: list[str] = []
 
@@ -199,21 +221,17 @@ def _camera_forge_dirs() -> list[Path]:
     cfg = _ingest_config().get("camera_forge") or {}
     if cfg.get("enabled") is False:
         return []
-    dirs = cfg.get("watch_dirs") or [
+    dirs = cfg.get("watch_dirs") or (cfg.get("camera_forge") or {}).get("watch_dirs") or [
         str(ingest_mod.DEFAULT_INBOX),
         str(ingest_mod.LOCAL_STAGING),
-        str(ingest_mod.DEFAULT_CAMERA_FORGE_DROP),
     ]
     return [ingest_mod.expand_path(s) for s in dirs]
 
 
 def _staging_dirs() -> list[Path]:
     cfg = _ingest_config().get("camera_forge") or {}
-    dirs = cfg.get("staging_dirs") or [
+    dirs = cfg.get("staging_dirs") or (cfg.get("camera_forge") or {}).get("staging_dirs") or [
         str(ingest_mod.LOCAL_STAGING),
-        str(ingest_mod.LEGACY_INBOX_RENAME),
-        str(ingest_mod.LEGACY_INBOX),
-        str(ingest_mod.DEFAULT_CAMERA_FORGE_DROP),
     ]
     return [ingest_mod.expand_path(s) for s in dirs]
 
@@ -231,13 +249,12 @@ def _ingest_loop():
         log(f"Ingest: permanent storage → {ingest_mod.DEFAULT_INBOX}")
         log(f"Ingest: Mac staging (fast pull) → {ingest_mod.LOCAL_STAGING}")
     else:
-        log("Ingest: Studio Files NAS OFFLINE — refusing Mac permanent storage")
-    log("ZowieBox is monitor-only (not a footage source)")
+        log("Ingest: configured permanent storage is offline")
 
     while True:
         try:
             cfg = _ingest_config()
-            watch_vols = bool(cfg.get("watch_braw_volumes"))
+            watch_vols = bool(cfg.get("watch_raw_volumes") or cfg.get("watch_braw_volumes"))
             new_vols = []
             if watch_vols:
                 new_vols = [v for v in ingest_mod.mounted_volumes()
@@ -256,7 +273,10 @@ def _ingest_loop():
         time.sleep(30)
 
 
-threading.Thread(target=_ingest_loop, daemon=True).start()
+def start_background_services() -> None:
+    """Ingest + job worker. Started from __main__ so importing the app is cheap."""
+    threading.Thread(target=_ingest_loop, daemon=True, name="ingest").start()
+    _ensure_job_worker()
 
 
 @app.route("/api/inbox")
@@ -298,25 +318,27 @@ def _tool_version(command: str) -> dict:
     return {"available": True, "status": "healthy", "version": version}
 
 
-def _resolve_health() -> dict:
-    app_path = Path("/Applications/DaVinci Resolve/DaVinci Resolve.app")
-    installed = app_path.exists()
-    running = False
-    if installed:
-        try:
-            check = subprocess.run(
-                ["pgrep", "-f", "/DaVinci Resolve.app/Contents/MacOS/Resolve"],
-                capture_output=True, timeout=1)
-            running = check.returncode == 0
-        except (OSError, subprocess.SubprocessError):
-            pass
-    return {
-        "installed": installed,
-        "running": running,
-        "available": installed and running,
-        "status": "healthy" if running else ("stopped" if installed else "unavailable"),
-        "optional": True,
-    }
+def _apple_health() -> dict:
+    try:
+        from autoedit.discover.plugins.apple import discover_apple
+        info = discover_apple()
+        apps = info.get("apps") or {}
+        fcp = bool((apps.get("final_cut_pro") or {}).get("installed"))
+        return {
+            "installed": fcp,
+            "available": fcp,
+            "status": "healthy" if fcp else "unavailable",
+            "optional": True,
+            "apps": apps,
+        }
+    except Exception as e:                                 # noqa: BLE001
+        return {
+            "installed": False,
+            "available": False,
+            "status": "unavailable",
+            "optional": True,
+            "detail": str(e),
+        }
 
 
 def _ollama_health() -> dict:
@@ -396,7 +418,7 @@ def _system_health() -> dict:
 
     ffmpeg = _tool_version("ffmpeg")
     nas_ok = ingest_mod.studio_files_available()
-    disk_root = ingest_mod.STUDIO_FILES if nas_ok else Path.home()
+    disk_root = ingest_mod.DEFAULT_JOBS if ingest_mod.DEFAULT_JOBS.exists() else Path.home()
     disk = shutil.disk_usage(disk_root)
     free_percent = round((disk.free / disk.total) * 100, 1) if disk.total else 0
     disk_status = "healthy"
@@ -420,8 +442,8 @@ def _system_health() -> dict:
             "status": "healthy",
             "version": ".".join(str(n) for n in sys.version_info[:3]),
         },
-        "resolve": _resolve_health(),
-        "studio_files": {
+        "apple": _apple_health(),
+        "storage": {
             "available": nas_ok,
             "status": "healthy" if nas_ok else "critical",
             "path": str(ingest_mod.STUDIO_FILES),
@@ -532,10 +554,12 @@ def dashboard():
         timestamp=_utcnow(),
         health=_system_health(),
         jobs={
-            "active": [j for j in job_summaries if j["state"] == "running"],
+            "active": [j for j in job_summaries
+                       if j["state"] in {"running", "queued"}],
             "recent": job_summaries[:25],
             "counts": {
                 "running": sum(j["state"] == "running" for j in job_summaries),
+                "queued": sum(j["state"] == "queued" for j in job_summaries),
                 "done": sum(j["state"] == "done" for j in job_summaries),
                 "error": sum(j["state"] == "error" for j in job_summaries),
             },
@@ -553,7 +577,7 @@ def dashboard():
 def home():
     """Sensible starting places to browse for footage."""
     roots = []
-    for p in [ingest_mod.DEFAULT_INBOX, Path("/Volumes/Studio Files"),
+    for p in [ingest_mod.DEFAULT_INBOX, ingest_mod.STUDIO_FILES,
               Path.home() / "Desktop", Path.home() / "Movies", Path("/Volumes")]:
         if p.exists():
             roots.append({"name": p.name or str(p), "path": str(p)})
@@ -654,7 +678,7 @@ def _build_yaml(cfg: dict, out_dir: Path) -> dict:
                    "count": int(cfg.get("shorts_count", 5))},
         "output": {
             "dir": "out",
-            "backend": cfg.get("backend", "resolve"),
+            "backend": cfg.get("backend", "apple"),
             "render": bool(cfg.get("render", True)),
             "grade": False,   # hard-off: camera LUT / god-eye owns the look
             "project_name": cfg.get("project_name", "AUTOEDITING FORGE"),
@@ -676,22 +700,27 @@ def _build_yaml(cfg: dict, out_dir: Path) -> dict:
 
 
 def _run_job(job: str, ypath: Path):
-    env = {**os.environ, **RESOLVE_ENV}
+    env = {**os.environ}
     try:
         proc = subprocess.Popen(
             [PY, str(ROOT / "edit.py"), str(ypath)],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
             env=env, cwd=str(ypath.parent), bufsize=1)
-        for line in proc.stderr:
-            line = _safe_message(line.rstrip(), 2000)
+
+        def _on_stderr(raw: str) -> None:
+            line = _safe_message(raw.rstrip(), 2000)
             with STATE_LOCK:
-                JOBS[job]["log"].append(line)
-                del JOBS[job]["log"][:-1000]
+                rec = JOBS.get(job)
+                if not rec:
+                    return
+                rec["log"].append(line)
+                del rec["log"][:-1000]
                 if line.startswith("[") and "]" in line:  # "[3/6] Mixing…"
-                    JOBS[job]["stage_line"] = line
-                JOBS[job]["updated_at"] = _utcnow()
-        proc.wait()
-        out = proc.stdout.read()
+                    rec["stage_line"] = line
+                rec["updated_at"] = _utcnow()
+                _persist_jobs()
+
+        returncode, out = jobstore.drain_process(proc, on_stderr_line=_on_stderr)
         try:
             result = _safe_json(json.loads(out))
         except json.JSONDecodeError:
@@ -700,15 +729,57 @@ def _run_job(job: str, ypath: Path):
             result = {"raw": _safe_message(out, 4000)}
         with STATE_LOCK:
             JOBS[job]["result"] = result
-            JOBS[job]["state"] = "done" if proc.returncode == 0 else "error"
+            JOBS[job]["state"] = "done" if returncode == 0 else "error"
             JOBS[job]["updated_at"] = _utcnow()
             JOBS[job]["completed_at"] = JOBS[job]["updated_at"]
+            _persist_jobs()
     except Exception as e:                                 # noqa: BLE001
         with STATE_LOCK:
             JOBS[job]["log"].append(_safe_message(f"ERROR: {e}", 2000))
             JOBS[job]["state"] = "error"
             JOBS[job]["updated_at"] = _utcnow()
             JOBS[job]["completed_at"] = JOBS[job]["updated_at"]
+            _persist_jobs()
+
+
+def _ensure_job_worker() -> None:
+    global _JOB_WORKER_STARTED
+    with STATE_LOCK:
+        if _JOB_WORKER_STARTED:
+            return
+        _JOB_WORKER_STARTED = True
+    threading.Thread(target=_job_worker_loop, daemon=True, name="job-worker").start()
+
+
+def _job_worker_loop() -> None:
+    """Single-flight: one edit.py at a time so encode jobs cannot stack."""
+    while True:
+        job_id = None
+        ypath = None
+        with STATE_LOCK:
+            job_id = STORE.next_queued_job_id(JOBS)
+            if job_id:
+                rec = JOBS[job_id]
+                rec["state"] = "running"
+                rec["updated_at"] = _utcnow()
+                rec["stage_line"] = rec.get("stage_line") or "Starting…"
+                ypath = rec.get("ypath")
+                _persist_jobs()
+        if not job_id:
+            JOB_WAKE.wait(timeout=1.0)
+            JOB_WAKE.clear()
+            continue
+        if not ypath:
+            with STATE_LOCK:
+                rec = JOBS.get(job_id, {})
+                rec["state"] = "error"
+                rec["log"] = rec.get("log") or []
+                rec["log"].append("Queued job is missing its project.yaml path.")
+                rec["updated_at"] = _utcnow()
+                rec["completed_at"] = rec["updated_at"]
+                _persist_jobs()
+            continue
+        _run_job(job_id, Path(ypath))
 
 
 @app.route("/api/run", methods=["POST"])
@@ -737,12 +808,15 @@ def run():
     now = _utcnow()
     with STATE_LOCK:
         JOBS[job] = {
-            "state": "running", "log": [], "stage_line": "", "result": None,
-            "out_dir": str(out_dir), "title": cfg.get("title", "Episode"),
+            "state": "queued", "log": [], "stage_line": "Queued", "result": None,
+            "out_dir": str(out_dir), "ypath": str(ypath),
+            "title": cfg.get("title", "Episode"),
             "created_at": now, "updated_at": now, "completed_at": None,
         }
-    threading.Thread(target=_run_job, args=(job, ypath), daemon=True).start()
-    return jsonify(job=job)
+        _persist_jobs()
+    _ensure_job_worker()
+    JOB_WAKE.set()
+    return jsonify(job=job, state="queued")
 
 
 def _outputs(out_dir: Path) -> dict:
@@ -857,6 +931,7 @@ def _run_review(rid: str, paths: list[str]):
                 if r["current"]:
                     r["reviewed"] += 1
                 r["current"] = m.group(1).strip()
+            _persist_reviews()
 
     try:
         # Ollama vision is additive (auto/on/off via AUTOEDIT_VISION / config);
@@ -873,6 +948,7 @@ def _run_review(rid: str, paths: list[str]):
                      reviewed=res.get("total", len(paths)),
                      current="", updated_at=_utcnow())
             r["completed_at"] = r["updated_at"]
+            _persist_reviews()
     except Exception as e:                                 # noqa: BLE001
         with STATE_LOCK:
             r = REVIEWS.get(rid, {})
@@ -881,6 +957,7 @@ def _run_review(rid: str, paths: list[str]):
             r["log"].append(_safe_message(f"review error: {e}", 2000))
             r["updated_at"] = _utcnow()
             r["completed_at"] = r["updated_at"]
+            _persist_reviews()
 
 
 @app.route("/api/review", methods=["POST"])
@@ -904,6 +981,7 @@ def review_start():
             "reviewed": 0, "log": [], "error": None,
             "created_at": now, "updated_at": now, "completed_at": None,
         }
+        _persist_reviews()
     threading.Thread(target=_run_review, args=(rid, paths), daemon=True).start()
     return jsonify(review=rid, state="running", total=len(paths))
 
@@ -1006,6 +1084,24 @@ def learning_daily():
                    message="Daily learning started in background")
 
 
+@app.route("/api/setup")
+def setup_status():
+    from autoedit.machine import load_machine, load_report
+    report = load_report()
+    return jsonify(
+        machine=load_machine(),
+        report=report,
+        text=report.get("text") or "",
+    )
+
+
+@app.route("/api/setup/run", methods=["POST"])
+def setup_run():
+    from autoedit.setup import run_setup
+    report = run_setup(install=False, detect_only=True)
+    return jsonify(ok=True, text=report.get("text") or "", report=report)
+
+
 @app.route("/api/thumb")
 def thumb():
     """A single representative frame for a review card. Optional, best-effort:
@@ -1044,6 +1140,7 @@ def thumb():
 
 if __name__ == "__main__":
     port = int(os.environ.get("PORT", "8765"))
+    start_background_services()
     _boot_vision_engine()
     _vision_watchdog(60.0)
     print(f"{_product_name()} — UI on http://127.0.0.1:{port}", flush=True)

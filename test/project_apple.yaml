@@ -1,4 +1,4 @@
-# Live test of the cinematic Resolve backend on the synthetic clips.
+# Live test of the Apple Final Cut adapter on the synthetic clips.
 angles:
   - {name: host,   video: raw/cam_host.mov,   mic: raw/mic_host.wav}
   - {name: cohost, video: raw/cam_cohost.mov, mic: raw/mic_cohost.wav}
@@ -19,15 +19,13 @@ title:
   subtitle: "Episode 1"
   duration: 3
 
-# Sine-tone mics won't transcribe, so skip the whisper-dependent stages here;
-# structural test of title-card + camera switching + mixed audio track.
 refine: {remove_fillers: false, remove_pauses: false}
 transcribe: {enabled: false}
 shorts: {enabled: false}
 
 output:
-  backend: resolve
-  render: false
+  backend: apple
+  render: true
   project_name: AUTOEDITING FORGE
   fps: 30
   width: 1280

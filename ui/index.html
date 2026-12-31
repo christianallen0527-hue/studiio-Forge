@@ -376,6 +376,11 @@
       <div class="health" id="healthGrid" aria-live="polite"><div class="empty">Checking the forge…</div></div>
       <p class="note" id="healthNote"></p>
     </div>
+    <div class="card">
+      <h2>Studio setup</h2><p class="hint">Read-only scan of cameras, audio, network, storage, and editors. Safe to re-run.</p>
+      <button class="hbtn" id="setupBtn" type="button">Re-scan this machine</button>
+      <pre class="note" id="setupReport" style="white-space:pre-wrap;margin-top:12px">No scan yet.</pre>
+    </div>
     <div class="homegrid">
       <div class="card">
         <h2>In the fire</h2><p class="hint">Edits being forged right now.</p>
@@ -457,7 +462,7 @@
       </div>
       <div id="engineWrap" class="hidden" style="margin-top:16px">
         <p class="seglbl" id="backendLbl">Engine</p>
-        <span class="seg" id="backendSeg" role="group" aria-labelledby="backendLbl"><button data-v="resolve" class="on" aria-pressed="true">DaVinci Resolve (BRAW)</button><button data-v="ffmpeg" aria-pressed="false">ffmpeg (ProRes / H.264)</button></span>
+        <span class="seg" id="backendSeg" role="group" aria-labelledby="backendLbl"><button data-v="apple" class="on" aria-pressed="true">Final Cut Pro</button><button data-v="ffmpeg" aria-pressed="false">ffmpeg preview</button></span>
       </div>
     </div>
 
@@ -553,7 +558,7 @@
 <script>
 const $=s=>document.querySelector(s), $$=s=>document.querySelectorAll(s);
 const SHOT_COLORS={wide:"var(--w)",medium:"var(--m)",close:"var(--c)",punch:"var(--p)"};
-const state={mode:null,path:"",audios:[],cameras:[],intensity:"dynamic",backend:"resolve",
+const state={mode:null,path:"",audios:[],cameras:[],intensity:"dynamic",backend:"apple",
   model:"base",shortsCount:5,pauseSec:0.6,minShotSec:2.5,
   opts:{fillers:true,pauses:true,shorts:true,render:true,grade:false,face:false,silence:false,reframe:false,vfa:true},
   job:null,poll:null,review:{id:null,poll:null,data:null},
@@ -660,10 +665,19 @@ function stagePct(line){if(!line)return null;
   const m=line.match(/\[(\d)\/6\]/);return m?Math.round(parseInt(m[1])/6*90):null;}
 function prettyState(s){return {running:"Forging…",queued:"Queued",done:"Delivered",error:"Stopped with an error"}[s]||s||"";}
 
-function enterHome(){show("home");refreshHome();
+function enterHome(){show("home");refreshHome();loadSetup();
   if(state.homePoll)clearInterval(state.homePoll);
   state.homePoll=setInterval(refreshHome,7000);}
 $("#newEditBtn").onclick=()=>show("mode");
+async function loadSetup(){
+  try{const d=await jfetch("/api/setup");
+    $("#setupReport").textContent=d.text||"Run a scan to detect this machine.";
+  }catch(_){}}
+$("#setupBtn").onclick=async()=>{
+  $("#setupReport").textContent="Scanning…";
+  try{const d=await jfetch("/api/setup/run",{method:"POST"});
+    $("#setupReport").textContent=d.text||"Scan finished.";
+  }catch(_){$("#setupReport").textContent="Scan failed.";}};
 
 let homeBusy=false;
 async function refreshHome(){
@@ -714,10 +728,10 @@ function pickOk(v){if(typeof v!=="object"||v==null)return null;
   if(typeof v.available==="boolean")return v.available;
   return null;}
 const GB=n=>(n/1024/1024/1024).toFixed(1)+" GB";
-const H_NAMES={ffmpeg:"ffmpeg",ollama:"Ollama vision",python:"Python",resolve:"DaVinci Resolve",disk:"Disk space"};
+const H_NAMES={ffmpeg:"ffmpeg",ollama:"Ollama vision",python:"Python",apple:"Final Cut Pro",storage:"Storage",disk:"Disk space"};
 function healthDetail(k,v){
   if(k==="disk"&&v.free_bytes!=null)return GB(v.free_bytes)+" free ("+(v.free_percent!=null?v.free_percent+"%":"")+")";
-  if(k==="resolve")return v.running?"open · ready for BRAW":v.installed?"installed, not open — needed for BRAW":"not installed";
+  if(k==="apple")return v.installed?"Final Cut Pro installed":"Final Cut Pro not installed";
   if(k==="ollama")return v.model?(v.model+(v.model_ready?" ready":" loading")):(v.detail||v.status||"");
   return v.version||v.detail||v.message||v.status||v.state||"";}
 function healthEntries(h){
@@ -1047,6 +1061,8 @@ function poll(){jfetch("/api/job/"+state.job).then(d=>{
     const mk=el.querySelector(".mk");if(i<idx)mk.textContent="✓";else if(i===idx)mk.innerHTML='<span class="sp"></span>';else mk.textContent=i+1;});
   if(d.shotmap&&d.shotmap.length){$("#liveMapWrap").classList.remove("hidden");drawMap($("#liveMap"),d.shotmap,true);}
   const c=$("#console");c.innerHTML=d.log.slice(-40).map(l=>esc(l).replace(/(\[\d\/6\]|Making shorts…|Done\.|operated shots)/,'<span class="k">$1</span>')).join("\n");c.scrollTop=c.scrollHeight;
+  if(d.state==="queued"){$("#runTitle").textContent="Queued — waiting for the current edit to finish.";}
+  else if(d.state==="running"){$("#runTitle").textContent="Forging “"+(d.title||"Episode")+"”…";}
   if(d.state==="done"){clearInterval(state.poll);state.poll=null;
     STAGES.forEach((s,i)=>{const el=$("#st"+i);el.className="step done";el.querySelector(".mk").textContent="✓";});showDone(d);}
   else if(d.state==="error"){clearInterval(state.poll);state.poll=null;
@@ -1074,7 +1090,7 @@ function showDone(d){show("done");$("#doneTitle").textContent="“"+(d.title||"E
   else $("#mapCard").classList.add("hidden");
   const ep=d.outputs.episode;
   if(ep){const u="/api/media?path="+encodeURIComponent(ep);$("#episodeVid").src=u;$("#episodeDl").href=u;$("#episodeCard").classList.remove("hidden");}
-  else{$("#episodeCard").classList.add("hidden");$("#doneSub").textContent="Timeline built in Resolve — turn on “Export the video” to render a file.";}
+  else{$("#episodeCard").classList.add("hidden");$("#doneSub").textContent="Final Cut timeline written — turn on “Export the video” to render a preview.";}
   const g=$("#shortsGrid");g.innerHTML="";
   if(d.outputs.shorts?.length){$("#shortsCard").classList.remove("hidden");
     d.outputs.shorts.forEach((s,i)=>{const u="/api/media?path="+encodeURIComponent(s);const e=document.createElement("div");e.className="short";

@@ -11,6 +11,8 @@ test/raw/
 !.env.example
 # Learning samples are large / regenerable; keep the growing store.json
 data/learning/samples/
+data/setup/machine.json
+data/setup/last_report.json
 # Keep Cursor cloud env + project rules in git; ignore local-only cursor junk
 .cursor/*
 !.cursor/environment.json

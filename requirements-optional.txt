@@ -1,0 +1,9 @@
+# Optional extras. Install after requirements.txt when you want these features:
+#   .venv/bin/pip install -r requirements-optional.txt
+#
+# faster-whisper     transcripts, filler/pause cuts, captions, shorts selection
+# opencv-python-headless   orientation / face helpers in footage review
+# yt-dlp             public YouTube study for the editorial learning loop
+faster-whisper>=1.0
+opencv-python-headless>=4.8
+yt-dlp>=2024.8.6

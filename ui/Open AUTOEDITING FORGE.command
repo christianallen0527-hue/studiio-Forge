@@ -31,7 +31,9 @@ else
   echo "  ✗ Ollama not found — install from https://ollama.com"
 fi
 
-"$DIR/.venv/bin/python" "$DIR/ui/server.py" &
+PY="$DIR/.venv/bin/python"
+[ -x "$PY" ] || PY="$(command -v python3)"
+"$PY" "$DIR/ui/server.py" &
 SERVER_PID=$!
 sleep 2
 open "http://127.0.0.1:8765"

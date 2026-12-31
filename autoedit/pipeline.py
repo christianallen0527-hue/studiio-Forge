@@ -361,42 +361,27 @@ def run(cfg: Config, stages: set[str] | None = None, log=print) -> dict:
         intro_offset = sum(ffmpeg.probe_duration(p) for p in prepend)
         (out_dir / "editlist.json").write_text(json.dumps(
             [{"start": s.start, "end": s.end, "shot": s.kind} for s in shots], indent=2))
-        face_track_for_resolve = None
-        if cfg.backend == "resolve" and cfg.operator_face and 'ft' in locals():
-            face_track_for_resolve = ft
-        if cfg.backend == "resolve":
-            from . import resolve_backend
-            res = resolve_backend.build_operator(
-                cfg, src, src_off, str(master_audio), shots, long_form,
-                log=log, render=cfg.render, prepend=prepend,
-                face_track=face_track_for_resolve)
-            results["resolve"] = res
-            if res.get("rendered"):
-                found = [p for p in sorted(out_dir.glob("episode*.*"),
-                         key=lambda p: p.stat().st_mtime, reverse=True)
-                         if p.suffix.lower() != ".srt"]
-                if found:
-                    long_form, have_video = found[0], True
-        else:
+        from .nle import get_adapter
+        adapter = get_adapter(cfg.backend)
+        if adapter:
+            results["nle"] = adapter.export(
+                cfg, [], offsets, str(master_audio), out_dir, log=log,
+                intro_paths=prepend, cues=transcript.cues)
+        if cfg.backend == "ffmpeg" or cfg.render:
             assemble.render_operator(cfg, src, src_off, str(master_audio), shots,
                                      workdir, long_form, log=log, prepend=prepend,
                                      grade_vf=grade_vf)
             have_video = True
     elif "assemble" in stages:
         log("[7/7] Assembling…")
-        if cfg.backend == "resolve":
-            from . import resolve_backend
-            res = resolve_backend.build_and_render(
-                cfg, segments, offsets, str(master_audio), long_form, log=log,
-                render=cfg.render, intro_paths=intro_paths, outro_paths=outro_paths)
-            results["resolve"] = res
-            if res.get("rendered"):
-                found = [p for p in sorted(out_dir.glob("episode*.*"),
-                         key=lambda p: p.stat().st_mtime, reverse=True)
-                         if p.suffix.lower() != ".srt"]
-                if found:
-                    long_form, have_video = found[0], True
-        else:
+        from .nle import get_adapter
+        adapter = get_adapter(cfg.backend)
+        if adapter:
+            results["nle"] = adapter.export(
+                cfg, segments, offsets, str(master_audio), out_dir, log=log,
+                intro_paths=intro_paths, outro_paths=outro_paths,
+                cues=transcript.cues)
+        if cfg.backend == "ffmpeg" or cfg.render:
             assemble.render(cfg, segments, offsets, workdir, long_form, log=log,
                             grade_vf=grade_vf,
                             prepend=intro_paths, append=outro_paths,
@@ -426,8 +411,8 @@ def run(cfg: Config, stages: set[str] | None = None, log=print) -> dict:
             made.append(str(out))
             log(f"  short {n}/{len(hls)}")
         results["shorts"] = made
-    elif cfg.backend == "resolve" and not have_video:
-        log("  (timeline built — set output.render: true to also export + make shorts)")
+    elif cfg.backend == "apple" and not have_video:
+        log("  (Final Cut timeline written — set output.render: true to also export + make shorts)")
 
     # Post-edit vision QC (Ollama) — never blocks delivery on failure/skip.
     if have_video and Path(long_form).exists():

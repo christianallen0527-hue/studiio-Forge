@@ -157,7 +157,7 @@ def test_ingest_sessions():
         got = ingest.ensure_session_for_folder(sess, cam_id=1, log=lambda *_: None)
         assert got == sess
         mf = json.loads((sess / "session.json").read_text())
-        assert mf["kind"] == "braw" and mf["engine"] == "resolve"
+        assert mf["kind"] == "braw" and mf["engine"] == "apple"
         assert mf["source"] == "camera-forge"
         assert mf["files"] == ["clip.braw"]
     print("  ingest groups recordings into sessions by time  OK")
@@ -295,6 +295,8 @@ def test_vision_sample_times_and_merge():
 
 
 def test_vision_enabled_resolution():
+    import os
+    prev_boot = os.environ.pop("AUTOEDIT_VISION", None)
     assert vision.resolve_enabled(True) == "on"
     assert vision.resolve_enabled(False) == "off"
     assert vision.resolve_enabled("AUTO") == "on"   # auto → on (hardwired)
@@ -315,6 +317,8 @@ def test_vision_enabled_resolution():
     # ensure_ollama is idempotent when the engine is already up
     st = vision.ensure_ollama(pull=False, wait_sec=5.0)
     assert "ok" in st and "available" in st
+    if prev_boot is not None:
+        os.environ["AUTOEDIT_VISION"] = prev_boot
     print("  vision enablement resolution  OK")
 
 
@@ -391,6 +395,117 @@ def test_clamp_program_fades():
     print("  clamp_program_fades  OK")
 
 
+def test_jobstore_survives_reload():
+    import tempfile
+    from pathlib import Path
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "ui"))
+    import jobstore
+    with tempfile.TemporaryDirectory() as td:
+        store = jobstore.JobStore(Path(td))
+        jobs = {"abc": {"state": "done", "title": "Episode", "log": ["ok"]}}
+        store.save_jobs(jobs)
+        loaded = store.load_jobs()
+        assert loaded["abc"]["state"] == "done"
+        interrupted = jobstore.mark_interrupted({
+            "run": {"state": "running", "log": []},
+            "wait": {"state": "queued", "created_at": "1", "log": []},
+        })
+        assert interrupted["run"]["state"] == "error"
+        assert interrupted["wait"]["state"] == "queued"
+        assert store.next_queued_job_id(interrupted) == "wait"
+    print("  job/review state persists and queued jobs survive restart  OK")
+
+
+def test_drain_process_no_deadlock():
+    import subprocess
+    import sys
+    from pathlib import Path
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "ui"))
+    import jobstore
+    script = (
+        "import sys\n"
+        "sys.stdout.write('x' * 200000)\n"
+        "sys.stdout.flush()\n"
+        "sys.stderr.write('progress\\n')\n"
+    )
+    proc = subprocess.Popen(
+        [sys.executable, "-c", script],
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    lines = []
+    rc, out = jobstore.drain_process(proc, on_stderr_line=lambda ln: lines.append(ln))
+    assert rc == 0, rc
+    assert len(out) == 200000, len(out)
+    assert any("progress" in ln for ln in lines), lines
+    print("  job runner drains stdout+stderr without deadlock  OK")
+
+
+def test_fcpxml_export():
+    import tempfile
+    from pathlib import Path
+    from autoedit.config import Angle, Config
+    from autoedit.nle.apple import build_fcpxml
+    from autoedit.switch import Segment
+    cfg = Config(
+        angles=[
+            Angle("host", "/tmp/host.mov", "host.wav"),
+            Angle("guest", "/tmp/guest.mov", "guest.wav"),
+        ],
+        wide="guest",
+        fps=30, width=1920, height=1080,
+        title_text="Episode",
+        project_name="Studio Forge",
+    )
+    xml = build_fcpxml(
+        cfg,
+        [Segment(0.0, 2.0, "host"), Segment(2.0, 4.0, "guest")],
+        {},
+        "/tmp/master.wav",
+        chapters=[{"start": 0.0, "title": "Open"}],
+    )
+    assert "<fcpxml" in xml and "<mc-angle" in xml
+    assert "role=\"dialogue\"" in xml
+    assert "chapter-marker" in xml
+    assert "Episode" in xml
+    with tempfile.TemporaryDirectory() as td:
+        Path(td, "episode.fcpxml").write_text(xml)
+    print("  Final Cut FCPXML includes multicam, cuts, markers, roles  OK")
+
+
+def test_config_backends():
+    import tempfile
+    from pathlib import Path
+    from autoedit import config as cfgmod
+    with tempfile.TemporaryDirectory() as td:
+        p = Path(td) / "project.yaml"
+        p.write_text(
+            "angles:\n  - {name: host, video: a.mov, mic: a.wav}\n"
+            "output: {backend: apple}\n"
+        )
+        cfg = cfgmod.load(p)
+        assert cfg.backend == "apple"
+        p.write_text(
+            "angles:\n  - {name: host, video: a.mov, mic: a.wav}\n"
+            "output: {backend: resolve}\n"
+        )
+        try:
+            cfgmod.load(p)
+            raise AssertionError("resolve backend should be rejected")
+        except ValueError:
+            pass
+    print("  config accepts apple/ffmpeg and rejects removed backends  OK")
+
+
+def test_discovery_report_shape():
+    from autoedit.discover.run import discover, format_report
+    machine = discover()
+    assert "cameras" in machine and "audio_inputs" in machine
+    assert "network" in machine and "storage" in machine
+    text = format_report(machine)
+    assert "Studio Forge setup report" in text
+    print("  discovery returns a machine report  OK")
+
+
 def test_prune_short_segments():
     segs = [
         Segment(0.0, 2.0, "a"),
@@ -428,4 +543,9 @@ if __name__ == "__main__":
     test_plan_join_durations_speech_micro()
     test_clamp_program_fades()
     test_prune_short_segments()
+    test_jobstore_survives_reload()
+    test_drain_process_no_deadlock()
+    test_fcpxml_export()
+    test_config_backends()
+    test_discovery_report_shape()
     print("\nAll core self-tests passed.")

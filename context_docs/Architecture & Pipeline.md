@@ -27,7 +27,7 @@ footage → REVIEW → sync → decide cuts → mix audio → transcribe → rem
 | `silence.py` | Silent-air detection + interval subtraction. |
 | `titles.py` / `textgen.py` | Pillow-rendered title/ending cards (this ffmpeg has no drawtext); master-audio mixing. |
 | `assemble.py` | **ffmpeg render** — straight edit (keep framing) + operator path. Now with **cross-dissolves, fade in/out, per-angle 180° rotate, audio-normalize -14 LUFS**. |
-| `resolve_backend.py` | DaVinci Resolve build+render (reads BRAW). See [[Resolve & BRAW]]. |
+| `nle/apple.py` | Final Cut Pro FCPXML, Logic stems, Compressor handoff. See [[Resolve & BRAW]]. |
 | `shorts.py` | Pick highlights → vertical 9:16 shorts with burned-in captions. |
 | `ingest.py` | Watches network/recording folders + freshly-plugged SSDs → auto-inbox. |
 | `pipeline.py` | Orchestrates all stages (`run()`), writes `editlist.json`, remaps shorts through edits. |

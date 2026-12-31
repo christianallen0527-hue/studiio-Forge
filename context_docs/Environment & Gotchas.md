@@ -17,8 +17,8 @@ Back to [[Auto Edit Forge — HOME]]. **Read this before editing/running the sys
 - See [[Camera Forge Ingest]].
 
 ## Paths
-- Project root: `/Users/studio/Desktop/auto-edit-forge`
-- Python venv: `/Users/studio/Desktop/auto-edit-forge/.venv/bin/python`
+- Project root: the clone directory (run setup from that folder)
+- Python venv: `.venv/bin/python` inside the clone
 
 ## macOS TCC (the big one)
 - The Claude/agent **shell cannot READ** some `~/Desktop` top-level items and **external volumes** (`/Volumes/Studio Files`, TerraMaster, SSDs) → "Operation not permitted". It's TCC, not a sandbox (persists even with sandbox disabled).

@@ -57,7 +57,7 @@ def render_operator(
             "-ss", f"{v_start:.3f}", "-t", f"{dur:.3f}", "-i", source,
             "-ss", f"{s.start:.3f}", "-t", f"{dur:.3f}", "-i", master_audio,
             "-vf", vf, "-map", "0:v", "-map", "1:a",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+            *ffmpeg.video_encode_args("18"),
             "-pix_fmt", "yuv420p", "-r", str(cfg.fps),
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
             "-movflags", "+faststart", str(seg_out),
@@ -80,11 +80,12 @@ def render_operator(
 # Editorial finishing helpers (cross-dissolves, fades, loudness, orientation)
 # ---------------------------------------------------------------------------
 
-_ENC = [
-    "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
-    "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
-    "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
-]
+def _enc() -> list[str]:
+    return [
+        *ffmpeg.video_encode_args("18"),
+        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+        "-ar", "48000", "-ac", "2", "-movflags", "+faststart",
+    ]
 
 # Joins shorter than this are treated as hard (no xfade/acrossfade).
 _MIN_XFADE = 0.02
@@ -229,7 +230,7 @@ def _normalize_clip(cfg: Config, src: str, dst: Path) -> str:
         "-filter_complex",
         f"[0:v]{vf}[v];[{amap}]aresample=48000,aformat=channel_layouts=stereo[a]",
         "-map", "[v]", "-map", "[a]", "-r", str(cfg.fps),
-    ] + _ENC
+    ] + _enc()
     if not has_audio:
         cmd += ["-shortest"]
     cmd += [str(dst)]
@@ -327,7 +328,7 @@ def _render_with_transitions(
     cmd += [
         "-filter_complex", ";".join(vparts + aparts),
         "-map", "[v]", "-map", "[a]", "-r", str(cfg.fps),
-    ] + _ENC + [str(out_path)]
+    ] + _enc() + [str(out_path)]
     out_path.parent.mkdir(parents=True, exist_ok=True)
     ffmpeg.run(cmd)
 
@@ -416,7 +417,7 @@ def render(
         cmd += [
             "-filter_complex", f"[0:v]{vf}[v];{afilter}",
             "-map", "[v]", "-map", "[a]",
-            "-c:v", "libx264", "-preset", "veryfast", "-crf", "18",
+            *ffmpeg.video_encode_args("18"),
             "-pix_fmt", "yuv420p", "-r", str(cfg.fps),
             "-c:a", "aac", "-b:a", "192k", "-ar", "48000", "-ac", "2",
             "-movflags", "+faststart", str(seg_out),

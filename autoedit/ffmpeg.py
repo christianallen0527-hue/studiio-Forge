@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import platform
 import shutil
 import subprocess
 import wave
@@ -13,6 +14,18 @@ import numpy as np
 
 class FFmpegError(RuntimeError):
     pass
+
+
+def video_encode_args(crf: str = "18") -> list[str]:
+    """Prefer VideoToolbox on macOS when the encoder is present."""
+    if platform.system() == "Darwin":
+        probe = subprocess.run(
+            ["ffmpeg", "-hide_banner", "-encoders"],
+            capture_output=True, text=True,
+        )
+        if probe.returncode == 0 and "h264_videotoolbox" in (probe.stdout or ""):
+            return ["-c:v", "h264_videotoolbox", "-b:v", "8M"]
+    return ["-c:v", "libx264", "-preset", "veryfast", "-crf", str(crf)]
 
 
 def require_ffmpeg() -> None:

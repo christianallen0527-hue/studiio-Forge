@@ -23,7 +23,7 @@ Named **EDITING FORGE**. Dark, premium, cinematic — a "forge" look: near-black
 6. **Delivered** — episode, stats, shorts, downloads.
 
 ## To launch (for Christian)
-Double-click **`ui/Open Auto Edit.command`** in the project folder → opens EDITING FORGE in the browser. Everything runs locally on the Mac.
+Double-click **`ui/Open Studio Forge.command`** or **`ui/Open AUTOEDITING FORGE.command`** in the project folder. Everything runs locally.
 
 ## Identity note
 Product branding is **AUTOEDITING FORGE** (docs may still say EDITING FORGE historically).
@@ -32,12 +32,13 @@ Product branding is **AUTOEDITING FORGE** (docs may still say EDITING FORGE hist
 - `GET /api/session` → `{auth_required, authenticated}` (auth only if `AUTOEDITING_FORGE_PASSWORD` set).
 - `POST /api/login` → `{password}`; session cookie (HttpOnly, SameSite).
 - `POST /api/logout`
-- `GET /api/dashboard` → health (ffmpeg/Python/Resolve/disk), active/recent jobs, reviews, progress, issues, UTC timestamps.
+- `GET /api/dashboard` → health (ffmpeg/Python/Apple apps/storage/disk), active/recent jobs, reviews, progress, issues, UTC timestamps.
+- `GET /api/setup` and `POST /api/setup/run` → last discovery report and a read-only re-scan.
 - `GET /api/home` → starting folders to browse.
 - `GET /api/scan?dir=` → folder contents (dirs/videos/audios).
 - `GET /api/inbox` → auto-detected sessions.
 - `POST /api/review` → runs `review.review_session`, returns per-clip findings.
-- `POST /api/run` (JSON cfg) → starts an edit job; cfg fields: mode, title/subtitle, angles, remove_fillers/pauses, silence, shorts, render, backend (ffmpeg|resolve), model, shorts_count, pause_sec, project_name. **grade stays false.**
+- `POST /api/run` (JSON cfg) → queues an edit job; cfg fields: mode, title/subtitle, angles, remove_fillers/pauses, silence, shorts, render, backend (ffmpeg|apple), model, shorts_count, pause_sec, project_name.
 - `GET /api/job/<id>` → {state, log, stage_line, outputs, shotmap, stats}.
 - `GET /api/media?path=` → serve rendered video/shorts (sandboxed to reported outputs).
 

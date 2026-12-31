@@ -7,18 +7,47 @@ set -euo pipefail
 APP_DIR="$(cd "$(dirname "$0")/.." && pwd)"
 RES="$APP_DIR/Resources"
 ENGINE=""
-if [[ -f "$RES/engine.root" ]]; then
-  ENGINE="$(/usr/bin/head -n 1 "$RES/engine.root" | tr -d '\r')"
+
+_is_engine() {
+  [[ -n "${1:-}" && -f "$1/ui/Open Studio Forge.command" ]]
+}
+
+if [[ -n "${STUDIO_FORGE_ENGINE:-}" ]] && _is_engine "$STUDIO_FORGE_ENGINE"; then
+  ENGINE="$STUDIO_FORGE_ENGINE"
 fi
-if [[ -z "${ENGINE}" || ! -d "$ENGINE" ]]; then
-  for cand in "/Users/studio/Desktop/auto-edit-forge" "$HOME/Desktop/auto-edit-forge"; do
-    [[ -f "$cand/ui/Open Studio Forge.command" ]] && ENGINE="$cand" && break
+
+if [[ -z "$ENGINE" && -f "$RES/engine.root" ]]; then
+  cand="$(/usr/bin/head -n 1 "$RES/engine.root" | tr -d '\r')"
+  if _is_engine "$cand"; then ENGINE="$cand"; fi
+fi
+
+if [[ -z "$ENGINE" ]]; then
+  SUPPORT="$HOME/Library/Application Support/Studio Forge/engine.root"
+  if [[ -f "$SUPPORT" ]]; then
+    cand="$(/usr/bin/head -n 1 "$SUPPORT" | tr -d '\r')"
+    if _is_engine "$cand"; then ENGINE="$cand"; fi
+  fi
+fi
+
+# If this bundle still lives inside the clone: desktop_app/Studio Forge.app
+if [[ -z "$ENGINE" ]]; then
+  repo_cand="$(cd "$APP_DIR/../../.." && pwd)"
+  if _is_engine "$repo_cand"; then ENGINE="$repo_cand"; fi
+fi
+
+if [[ -z "$ENGINE" ]]; then
+  for cand in \
+    "$HOME/Desktop/auto-edit-forge" \
+    "$HOME/Desktop/studiio-Forge" \
+    "$HOME/studiio-Forge" \
+    "$HOME/auto-edit-forge"; do
+    if _is_engine "$cand"; then ENGINE="$cand"; break; fi
   done
 fi
 
 CMD="$ENGINE/ui/Open Studio Forge.command"
-if [[ ! -f "$CMD" ]]; then
-  osascript -e 'display dialog "Studio Forge engine not found.\nExpected Desktop/auto-edit-forge" with title "Studio Forge" buttons {"OK"} default button 1'
+if [[ -z "$ENGINE" || ! -f "$CMD" ]]; then
+  osascript -e 'display dialog "Studio Forge engine not found.\nClone the repo, then run scripts/build_studio_forge_app.sh from that folder." with title "Studio Forge" buttons {"OK"} default button 1'
   exit 1
 fi
 
