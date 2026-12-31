@@ -159,4 +159,5 @@ if __name__ == "__main__":
     test_music_video_fcpxml_and_beats()
     test_suno_watch_folder_only()
     test_stage_library()
-    print("\nAll album self-tests passed.")
+    from autoedit.version import read_version
+    print(f"\nAll album self-tests passed. Version {read_version()}.")

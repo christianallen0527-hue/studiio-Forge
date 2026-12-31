@@ -31,11 +31,12 @@ def prepend_changelog(version: str, title: str, notes: list[str]) -> None:
     existing = CHANGELOG_PATH.read_text() if CHANGELOG_PATH.exists() else "# Changelog\n"
     bullets = "\n".join(f"- {note}" for note in notes) or "- "
     entry = f"## {version} — {title}\n\n{bullets}\n\n"
-    if existing.startswith("# Changelog"):
-        head, _, rest = existing.partition("\n")
-        CHANGELOG_PATH.write_text(head + "\n\n" + entry + rest.lstrip("\n"))
+    marker = "\n## "
+    idx = existing.find(marker)
+    if idx >= 0:
+        CHANGELOG_PATH.write_text(existing[:idx].rstrip() + "\n\n" + entry + existing[idx + 1:])
     else:
-        CHANGELOG_PATH.write_text("# Changelog\n\n" + entry + existing)
+        CHANGELOG_PATH.write_text(existing.rstrip() + "\n\n" + entry)
 
 
 def main() -> int:
