@@ -7,4 +7,6 @@ plus vertical shorts with burned-in captions.
 No paid software required: it drives ffmpeg + (optional) faster-whisper.
 """
 
-__version__ = "0.1.0"
+from .version import read_version
+
+__version__ = read_version()

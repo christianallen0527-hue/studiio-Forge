@@ -124,6 +124,7 @@ def session_status():
         brand=("Studio Forge" if studio_forge else "AUTOEDITING FORGE"),
         brand_tagline=("Desktop editing control" if studio_forge else "The automated editor"),
         product=("studio_forge" if studio_forge else "autoediting_forge"),
+        version=_app_version(),
     )
 
 
@@ -363,6 +364,14 @@ def _ollama_health() -> dict:
             "optional": False,
             "detail": str(e),
         }
+
+
+def _app_version() -> str:
+    try:
+        from autoedit.version import read_version
+        return read_version()
+    except Exception:                                      # noqa: BLE001
+        return "unknown"
 
 
 def _product_name() -> str:

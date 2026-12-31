@@ -519,6 +519,13 @@ def test_prune_short_segments():
     print("  prune_short_segments  OK")
 
 
+def test_version_file():
+    from autoedit.version import read_version
+    version = read_version()
+    assert version.count(".") == 1
+    print(f"  version {version}  OK")
+
+
 if __name__ == "__main__":
     test_facetrack_framing()
     test_review_decisions()
@@ -548,4 +555,6 @@ if __name__ == "__main__":
     test_fcpxml_export()
     test_config_backends()
     test_discovery_report_shape()
-    print("\nAll core self-tests passed.")
+    test_version_file()
+    from autoedit.version import read_version
+    print(f"\nAll core self-tests passed. Version {read_version()}.")

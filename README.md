@@ -1,5 +1,7 @@
 # AUTOEDITING FORGE
 
+Version: see `VERSION`. Current release line starts at 1.1.
+
 A free, fully-automated multi-camera podcast editor. You give it your separately
 recorded camera angles + one microphone per person, and it produces:
 

@@ -613,8 +613,9 @@ function applyBrand(s){
   document.title=name+" — desktop editing control";
   const b=document.querySelector(".brand b"), t=document.querySelector(".brand span");
   if(b) b.textContent=name.toUpperCase();
-  if(t) t.textContent=tag;
+  if(t) t.textContent=s.version?tag+" · v"+s.version:tag;
   state.brand=name;
+  state.version=s.version||"";
 }
 async function boot(){
   try{
