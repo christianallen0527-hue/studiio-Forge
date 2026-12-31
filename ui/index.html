@@ -365,6 +365,7 @@
     </div>
     <div class="cta">
       <button class="build" id="newEditBtn">Start a new automated edit</button>
+      <button class="hbtn" id="albumBtn" type="button" style="margin-left:10px">Album studio</button>
     </div>
     <button class="inbox hidden" id="inbox">
       <span class="ib-ic" aria-hidden="true">↧</span>
@@ -395,6 +396,21 @@
       <h2>Needs attention</h2><p class="hint">Warnings and errors the automation wants you to see.</p>
       <div class="issues" id="issuesList"><div class="empty">Checking…</div></div>
       <p class="note" id="jobsNote"></p>
+    </div>
+  </section>
+
+  <!-- ALBUM STUDIO -->
+  <section id="album" class="hidden" aria-label="Album studio">
+    <div class="hero">
+      <p class="kicker">Album studio</p>
+      <h1>One button per stage.</h1>
+      <p class="lede">Build the album, videos, and rollout on this Mac. Social posts stay drafts until you approve them. Nothing is submitted to a distributor from here.</p>
+    </div>
+    <div class="card">
+      <label class="fld"><span class="lbl">Album</span><input id="albumTitle" value="Untitled Album"></label>
+      <label class="fld"><span class="lbl">Song</span><input id="songTitle" value="Untitled Song"></label>
+      <div class="opts" id="albumStages" style="margin-top:16px"></div>
+      <pre class="note" id="albumLog" style="white-space:pre-wrap;margin-top:12px">Pick a stage.</pre>
     </div>
   </section>
 
@@ -587,7 +603,7 @@ function jfetch(url,opts){return fetch(url,opts).then(r=>{
   return r.json();});}
 
 /* screens */
-const SCREENS=["login","home","mode","setup","review","running","done"];
+const SCREENS=["login","home","album","mode","setup","review","running","done"];
 const BACK={mode:"home",setup:"mode",review:"setup"};
 function show(id){SCREENS.forEach(s=>$("#"+s).classList.add("hidden"));
   state.screen=id;
@@ -670,6 +686,27 @@ function enterHome(){show("home");refreshHome();loadSetup();
   if(state.homePoll)clearInterval(state.homePoll);
   state.homePoll=setInterval(refreshHome,7000);}
 $("#newEditBtn").onclick=()=>show("mode");
+$("#albumBtn").onclick=()=>{show("album");loadAlbumStages();};
+const ALBUM_STAGE_LABELS={library:"Library",ideas:"Idea inbox",analysis:"Tempo & key",devices:"Audio & MIDI",stems:"Stems",mix:"Mix & master",export:"Clean export",video:"Music video",distribute:"Distribution package",social:"Social drafts",suno:"Suno watch folder"};
+async function loadAlbumStages(){
+  const wrap=$("#albumStages");
+  wrap.innerHTML="";
+  let stages=Object.keys(ALBUM_STAGE_LABELS);
+  try{const d=await jfetch("/api/album/stages");if(d.stages)stages=d.stages;}catch(_){}
+  stages.forEach(stage=>{
+    const b=document.createElement("button");
+    b.className="hbtn";b.type="button";b.textContent=ALBUM_STAGE_LABELS[stage]||stage;
+    b.onclick=()=>runAlbumStage(stage);
+    wrap.appendChild(b);
+  });
+}
+async function runAlbumStage(stage){
+  $("#albumLog").textContent="Running "+stage+"…";
+  try{
+    const d=await jfetch("/api/album/stage",{method:"POST",headers:{"Content-Type":"application/json"},
+      body:JSON.stringify({stage,album:$("#albumTitle").value,song:$("#songTitle").value})});
+    $("#albumLog").textContent=JSON.stringify(d,null,2);
+  }catch(_){$("#albumLog").textContent="That stage could not finish. Add a take or install the optional music tools, then try again.";}}
 async function loadSetup(){
   try{const d=await jfetch("/api/setup");
     $("#setupReport").textContent=d.text||"Run a scan to detect this machine.";
