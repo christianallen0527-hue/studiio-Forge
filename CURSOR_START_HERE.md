@@ -16,7 +16,7 @@ autoedit/              core engine (pure Python)
   transcribe.py refine.py silence.py  whisper + filler/pause/silence removal
   titles.py textgen.py  Pillow-rendered title/ending cards (this ffmpeg has no drawtext)
   assemble.py          ffmpeg render: cross-dissolves, fade in/out, 180° rotate, audio normalize -14 LUFS
-  resolve_backend.py   DaVinci Resolve 21 build+render (reads BRAW natively)
+  nle/apple.py         Final Cut Pro FCPXML + Logic stems + Compressor handoff
   shorts.py            vertical 9:16 shorts with burned-in captions
   ingest.py            auto-watch recording folders / plugged-in SSDs
   operator.py facetrack.py grade.py   PRESENT BUT UNUSED (see golden rule)
@@ -24,7 +24,8 @@ autoedit/              core engine (pure Python)
 ui/
   index.html           EDITING FORGE web UI (single self-contained file, ember/forge look)
   server.py            Flask app driving the pipeline (127.0.0.1:8765)
-  Open Auto Edit.command   double-click launcher
+  Open Studio Forge.command / Open AUTOEDITING FORGE.command
+Install Studio Forge.command   one-command setup
 edit.py                CLI entry: `python edit.py project.yaml`
 selftest.py            unit tests
 config.example.yaml    example project config
@@ -35,12 +36,12 @@ autoedit/sponsor_qc.py QC gate for sponsor spots — run/fix BEFORE showing the 
 autoedit/learning/     MAJOR subsystem — daily YouTube curricula, ratings -1..20, never-again memory
 data/learning/         store.json + daily journals (priors, refs, ratings, dislikes)
 scripts/daily_learning.command   + launchd plist — run learning every day
-helper_scripts/        Resolve/BRAW helper tools
+autoedit/discover/     read-only camera/audio/LAN/app discovery
 ```
 
 ## Environment gotchas (important — see context_docs/Environment & Gotchas.md)
-- **ffmpeg** here is a minimal build: has libx264, xfade, acrossfade, fade, afade, loudnorm, ebur128, blackdetect — but **NO drawtext/subtitles/libass** (that's why titles/captions are Pillow PNGs). It **cannot read .braw** (use Resolve).
-- **DaVinci Resolve Studio 21 must be OPEN** to use the Resolve backend (BRAW). Prefs → System → General → External scripting = Local.
+- **ffmpeg** here is a minimal build: has libx264, xfade, acrossfade, fade, afade, loudnorm, ebur128, blackdetect — but **NO drawtext/subtitles/libass** (that's why titles/captions are Pillow PNGs). Camera RAW needs a proxy.
+- **Final Cut Pro** imports `episode.fcpxml`. Logic Pro takes the WAV stems. Compressor is the delivery handoff.
 - **OpenCV 5** (opencv-python-headless): use `cv2.FaceDetectorYN` (CascadeClassifier removed).
 - Optional local vision: **Ollama** with the `moondream` model (review's semantic layer; everything works without it).
 - The original dev folder name contained a `$` and spaces — rename to something clean like `auto-edit-forge/` when you import into Cursor.
@@ -48,7 +49,9 @@ helper_scripts/        Resolve/BRAW helper tools
 ## Run it
 ```bash
 python3 -m venv .venv
-.venv/bin/pip install -r requirements.txt   # + optionally: faster-whisper, opencv-python-headless, flask, pillow
+.venv/bin/pip install -r requirements.txt
+# optional extras: .venv/bin/pip install -r requirements-optional.txt
+# full machine setup: .venv/bin/python -m autoedit.setup
 # UI:
 .venv/bin/python ui/server.py               # then open http://127.0.0.1:8765
 # or CLI:

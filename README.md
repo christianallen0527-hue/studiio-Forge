@@ -1,47 +1,68 @@
 # AUTOEDITING FORGE
 
+Version: see `VERSION`. Current release line starts at 1.1.
+
 A free, fully-automated multi-camera podcast editor. You give it your separately
 recorded camera angles + one microphone per person, and it produces:
 
-- **`episode.mp4`** — the finished long-form episode, automatically cutting to
-  whoever is talking (and to a wide shot during cross-talk / silence).
+- **`episode.mp4`** — a preview movie of the finished long-form episode.
+- **`episode.fcpxml`** — a Final Cut Pro timeline (multicam angles, cuts, markers, titles, captions, roles).
+- **`logic_stems/`** — WAV stems for Logic Pro.
 - **`shorts/short_01.mp4 …`** — vertical (9:16) clips of the best moments, with
   burned-in captions.
 - **`episode.srt`** — captions for the full episode.
-- **`editlist.json` / `offsets.json`** — a record of every edit decision (handy
-  for your own UI to read).
+- **`editlist.json` / `offsets.json`** — a record of every edit decision.
 
-It uses only free tools (ffmpeg + optional faster-whisper). No subscriptions.
+It uses free tools (Python, ffmpeg, optional faster-whisper). On a Mac it also
+hands finishing to Apple Creator Studio when those apps are installed.
 
 ---
 
-## What's already set up on this Mac
+## Install (macOS)
 
-I've already done these for you:
+From a fresh clone, either double-click **`Install Studio Forge.command`** or run:
 
-- ✅ Installed **ffmpeg** (the free video engine).
-- ✅ Created a Python environment at `.venv/` with the required libraries.
+```bash
+cd /path/to/studiio-Forge
+python3 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+.venv/bin/python -m autoedit.setup
+```
 
-You do **not** need to repeat those. Skip to "Edit one episode" below.
+`python -m autoedit.setup` creates the venv if needed, installs core Python
+packages, checks or installs ffmpeg (Homebrew on macOS), scans cameras, audio,
+the LAN, storage, and Apple apps, writes `data/setup/machine.json`, runs
+`selftest.py`, and prints a status report.
+
+Optional extras (transcripts, OpenCV review helpers, YouTube study):
+
+```bash
+.venv/bin/pip install -r requirements-optional.txt
+```
+
+Re-scan later without reinstalling:
+
+```bash
+.venv/bin/python -m autoedit.setup --detect-only
+```
+
+The web UI also has **Re-scan this machine** on the home dashboard.
+
+Linux and Windows can use the same Python commands. Apple finishing is macOS-only;
+the ffmpeg preview path stays available everywhere.
 
 ---
 
 ## Two engines (pick in `project.yaml` → `output.backend`)
 
-| | `resolve` (recommended for you) | `ffmpeg` (free fallback) |
+| | `apple` (recommended on a Mac) | `ffmpeg` |
 |---|---|---|
-| Reads Blackmagic RAW (.braw)? | ✅ yes, natively | ❌ no — needs ProRes/H.264 |
-| Cost | uses your Resolve Studio | free |
-| Output | editable Resolve timeline + optional render | finished mp4 directly |
-| Runs headless? | needs Resolve open | fully headless |
+| Output | Final Cut Pro FCPXML + Logic stems + optional preview | finished mp4 directly |
+| Finishing | Final Cut Pro, Logic Pro, Compressor | ffmpeg |
+| Runs headless? | timeline export is headless; FCP import is manual | fully headless |
 
-**Resolve backend — one-time setup:** open DaVinci Resolve, then set
-**Preferences → System → General → "External scripting using" → Local**, and
-**Save**. That security switch lets the tool drive Resolve. Then:
-
-- `output.render: false` → builds the timeline so you can **review/tweak it in
-  Resolve** before rendering (safest).
-- `output.render: true` → also renders locally to `out/episode.*`.
+Import `out/episode.fcpxml` in Final Cut Pro. Open the WAV stems in Logic Pro.
+Use Compressor for delivery presets.
 
 ## How to record so it works (important)
 
@@ -50,20 +71,16 @@ person's own microphone**. So:
 
 1. **One mic per person**, each recorded to its **own file** (host.wav,
    guest.wav, …). This is the single most important rule.
-2. **Codec depends on your engine.** With the **resolve** backend, Blackmagic
-   RAW (.braw) works natively — record however you like. With the **ffmpeg**
-   backend, record ProRes/H.264 (ffmpeg can't read `.braw`).
+2. Record ProRes/H.264, or export proxies, and point the config at those files.
 3. **Remote Zoom guest:** in Zoom, turn on *"Record a separate audio file of
-   each participant."* That gives the guest their own clean mic track. Drop their
-   video + audio in as another angle.
-4. A **wide/room camera** (no mic) is optional but recommended — it's used when
-   two people talk at once or during pauses.
+   each participant."*
+4. A **wide/room camera** (no mic) is optional but recommended.
 
 ---
 
 ## Edit one episode
 
-**1. Make a project folder** with your files, e.g. on the Desktop:
+**1. Make a project folder** with your files:
 
 ```
 my-episode/
@@ -76,55 +93,44 @@ my-episode/
 
 **2. Copy the example config** into that folder and rename it `project.yaml`,
 then edit the file paths to match your files. The example is
-`config.example.yaml` (well commented).
+`config.example.yaml`.
 
-**3. Run it.** Open Terminal and paste:
+**3. Run it** from the repo root:
 
 ```bash
-cd "/Users/studio/Desktop/auto-edit-forge"
-./.venv/bin/python edit.py "/Users/studio/Desktop/my-episode/project.yaml"
+./.venv/bin/python edit.py "/path/to/my-episode/project.yaml"
 ```
 
-When it finishes, your `episode.mp4` and `shorts/` are inside
+When it finishes, `episode.mp4`, `episode.fcpxml`, and `shorts/` are inside
 `my-episode/out/`.
+
+Or open the UI:
+
+```bash
+STUDIO_FORGE=1 ./.venv/bin/python ui/server.py
+```
+
+Then visit http://127.0.0.1:8765. Double-click launchers live in `ui/` and
+`desktop_app/Studio Forge.app`. After cloning to a new folder, run
+`scripts/build_studio_forge_app.sh` so the app points at this clone.
 
 ---
 
 ## Turning on transcripts + shorts
 
-Captions and shorts need one extra free piece (a local speech-to-text engine).
-Install it once:
-
 ```bash
-cd "/Users/studio/Desktop/auto-edit-forge"
-./.venv/bin/pip install faster-whisper
+./.venv/bin/pip install -r requirements-optional.txt
 ```
 
 After that, every run also produces `episode.srt` and the vertical `shorts/`.
-(Without it, the tool still makes the full `episode.mp4` — it just skips
-captions and shorts.)
 
 ---
 
 ## Calling it from your own UI
 
-`edit.py` is designed to be run as a command by another program:
-
 - **Progress messages** go to **stderr**.
-- A **JSON result** (paths to the finished files) is printed to **stdout**.
+- A **JSON result** is printed to **stdout**.
 - **Exit codes:** `0` = success, `1` = processing error, `2` = bad config.
-
-Example result on stdout:
-
-```json
-{
-  "long_form": "/…/out/episode.mp4",
-  "srt": "/…/out/episode.srt",
-  "shorts": ["/…/out/shorts/short_01.mp4", "…"]
-}
-```
-
-Run only part of the pipeline with `--only` (e.g. long-form now, shorts later):
 
 ```bash
 ./.venv/bin/python edit.py project.yaml --only assemble
@@ -137,65 +143,34 @@ Run only part of the pipeline with `--only` (e.g. long-form now, shorts later):
 
 | Setting | What it does |
 |---|---|
-| `switch.min_shot_sec` | Minimum time on one camera before it's allowed to cut again (raise it if cuts feel too fast). |
-| `switch.activation_db` | How loud a mic must be to count as "talking" (raise toward `-25` in a noisy room). |
+| `switch.min_shot_sec` | Minimum time on one camera before it's allowed to cut again. |
+| `switch.activation_db` | How loud a mic must be to count as "talking". |
 | `switch.overlap_to_wide` | Cut to the wide shot when two+ people talk at once. |
 | `switch.fallback` | During silence: show `wide`, or `hold` on the last camera. |
 | `silence.remove: true` | Also automatically cut long dead-air gaps. |
 | `shorts.count / min_sec / max_sec` | How many shorts and how long. |
+| `output.backend` | `apple` or `ffmpeg`. |
 
 ---
 
-## Cinematic touches & smoothing
-
-The pipeline does more than switch cameras — it hand-builds a polished edit:
-
-- **Title card** — set `title.text` / `title.subtitle` for a clean fading title at the
-  front. (Rendered with Pillow, so it works even on a minimal ffmpeg.)
-- **Intro / outro** — point `intro.video` / `outro.video` at pre-made branded clips
-  and they bookend the episode. *(They must contain an audio track — even silent —
-  so the mix stays aligned.)*
-- **Filler-word removal** — `refine.remove_fillers` cuts "um / uh / er …". The word
-  list is in the config; `and / so / like / you know` are included but flagged as
-  aggressive — trim the list if the result feels choppy.
-- **Pause tightening** — `refine.remove_pauses` closes gaps longer than `pause_sec`,
-  leaving a small breath (`keep_pad_sec`).
-- **Shorts with captions** — highlight clips are cropped 9:16 with burned-in captions
-  (also Pillow-rendered), and their timing is remapped to match the trimmed edit.
-
-Filler/pause removal and captions need **faster-whisper** and **Pillow**
-(`./.venv/bin/pip install faster-whisper Pillow` — already installed on this Mac).
-
 ## If the cameras/mics look out of sync
-
-The tool auto-aligns everything by audio. To see what it computed:
 
 ```bash
 ./.venv/bin/python edit.py project.yaml --check-sync
-```
-
-If one source is off, set a manual nudge in `project.yaml`:
-
-```yaml
-sync:
-  manual_offsets:
-    vid:guest: 0.20     # shift the guest camera 0.2s
-    mic:guest: 0.20
 ```
 
 ---
 
 ## Notes & limits
 
-- **BRAW isn't supported directly** — record/export ProRes or H.264 (see above).
-- Auto-switching is **loudness-based**: it needs isolated mics. One shared mic
-  can't be split into people.
-- Shorts are chosen by a simple transcript heuristic (length + questions +
-  content). It's a solid first pass, not a viral-prediction model — you can
-  hand-pick from `editlist.json` timestamps too.
-- Everything runs on your Mac; nothing is uploaded anywhere.
+- Camera RAW originals need a decoder or proxy before the ffmpeg preview path can read them.
+- Auto-switching is **loudness-based**: it needs isolated mics.
+- Device discovery is read-only. It does not change camera, audio, or network settings.
+- Jobs and reviews are saved under `ui/jobs/_state/` and survive a UI restart.
+- Only one edit job runs at a time; later jobs wait in a queue.
 
 ## For developers
 
 - Core edit math is unit-tested without any media: `./.venv/bin/python selftest.py`.
-- Package layout: `autoedit/{config,sync,audiotools,switch,silence,assemble,transcribe,shorts,pipeline}.py`, CLI in `edit.py`.
+- CI installs `requirements.txt`, runs a basic lint, and runs `selftest.py`.
+- Package layout: `autoedit/` engine, `autoedit/discover/` device scan, `autoedit/nle/` editor adapters, UI in `ui/`.

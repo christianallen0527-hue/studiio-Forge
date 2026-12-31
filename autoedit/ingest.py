@@ -1,15 +1,7 @@
 """Footage ingest — AUTOEDITING FORGE front door.
 
-Primary path (this studio):
-  **Camera Forge** pulls ``.braw`` from the camera USB SSD. Permanent storage
-  is the **Studio Files NAS** (``/Volumes/Studio Files/…``). The Mac SSD is
-  only a fast staging area — footage is drained to the NAS so the laptop
-  disk does not fill up.
-
-ZowieBox is **monitor-only** — it is NOT a footage source.
-
-Emergency side door: a freshly plugged SSD with ``.braw`` can still be
-ingested when ``watch_braw_volumes`` is enabled.
+Watch folders, staging, and permanent storage come from the machine config
+written by setup/discovery. Brand-specific drop folders are optional.
 """
 
 from __future__ import annotations
@@ -21,23 +13,30 @@ import time
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from .machine import (
+    load_machine,
+    permanent_storage_available,
+    permanent_volume,
+    storage_paths,
+    watch_dirs as machine_watch_dirs,
+)
+
 NETWORK_EXT = {".mp4", ".mov", ".ts", ".m4v", ".mxf"}
 BRAW_EXT = {".braw"}
+RAW_EXT = BRAW_EXT
 SKIP_VOLUMES = {"Macintosh HD", "Recovery", "Preboot", "VM", "Update"}
 SKIP_DIR_NAMES = {
     ".Trashes", ".Spotlight-V100", ".fseventsd", "$RECYCLE.BIN",
     ".runtime", ".venv", "__pycache__",
 }
 
-# Permanent storage — Studio Files NAS (large capacity).
-STUDIO_FILES = Path("/Volumes/Studio Files")
-DEFAULT_INBOX = STUDIO_FILES / "AUTOEDITING FORGE Inbox"
-DEFAULT_JOBS = STUDIO_FILES / "AUTOEDITING FORGE Jobs"
+_PATHS = storage_paths()
+STUDIO_FILES = permanent_volume() or _PATHS["inbox"].parent
+DEFAULT_INBOX = _PATHS["inbox"]
+DEFAULT_JOBS = _PATHS["jobs"]
+LOCAL_STAGING = _PATHS["staging"]
 
-# Fast local staging on the Mac SSD — drained into DEFAULT_INBOX. Keep small.
-LOCAL_STAGING = Path.home() / "Movies" / "AUTOEDITING FORGE Staging"
-
-# Legacy local inboxes (still listed / drained to NAS).
+# Optional leftover drop folders — used only when they already exist.
 LEGACY_INBOX = Path.home() / "Movies" / "AutoEdit Inbox"
 LEGACY_INBOX_RENAME = Path.home() / "Movies" / "AUTOEDITING FORGE Inbox"
 DEFAULT_CAMERA_FORGE_DROP = Path.home() / "Desktop" / "BRAW from Camera Forge"
@@ -47,21 +46,17 @@ SESSION_GAP_SEC = 30 * 60
 
 
 def studio_files_available() -> bool:
-    """True when the Studio Files NAS volume is mounted and writable."""
-    try:
-        return STUDIO_FILES.is_dir() and os.access(STUDIO_FILES, os.W_OK)
-    except OSError:
-        return False
+    """True when configured permanent storage is usable."""
+    return permanent_storage_available()
 
 
 def require_studio_files() -> Path:
     if not studio_files_available():
         raise RuntimeError(
-            "Studio Files NAS is not mounted at /Volumes/Studio Files. "
-            "Mount it before pulling or forging — the Mac SSD is too full "
-            "for permanent BRAW storage."
+            "Configured permanent storage is not available. "
+            "Re-run setup or mount the volume written in data/setup/machine.json."
         )
-    return STUDIO_FILES
+    return permanent_volume() or DEFAULT_INBOX
 
 
 @dataclass
@@ -183,7 +178,7 @@ def write_session_manifest(
     sess.mkdir(parents=True, exist_ok=True)
     manifest = {
         "kind": kind,
-        "engine": engine or ("resolve" if kind == "braw" else "ffmpeg"),
+        "engine": engine or ("apple" if kind == "braw" else "ffmpeg"),
         "source": source,
         "files": list(files),
         "cameras": cameras or [],
@@ -537,9 +532,14 @@ def ingest_pass(
     ledger = ledger or Ledger.load()
     touched: list[Path] = []
 
+    machine = load_machine()
+    require_volume = bool((machine.get("storage") or {}).get("require_permanent_volume"))
+    if require_volume and not studio_files_available():
+        log("  ! Configured permanent storage volume is not mounted")
+        log("  ! Refusing to store large camera masters on the local disk.")
+        return []
     if not studio_files_available():
-        log("  ! Studio Files NAS not mounted at /Volumes/Studio Files")
-        log("  ! Refusing to store BRAW on the Mac SSD (almost full). Mount NAS.")
+        log("  ! Permanent storage is not writable")
         return []
 
     inbox = expand_path(inbox)
@@ -548,9 +548,7 @@ def ingest_pass(
     # 0) Drain fast local staging / legacy Mac drops onto the NAS
     stage = list(staging_dirs or [
         LOCAL_STAGING,
-        LEGACY_INBOX_RENAME,
-        LEGACY_INBOX,
-        DEFAULT_CAMERA_FORGE_DROP,
+        *[p for p in machine_watch_dirs() if p != DEFAULT_INBOX],
     ])
     touched.extend(drain_local_to_nas(
         stage, inbox=inbox, settle_sec=min(settle_sec, 15.0), log=log))
@@ -615,10 +613,8 @@ def list_sessions(inbox_roots: list[Path] | None = None, limit: int = 40) -> lis
     """List session folders with manifests (newest first)."""
     roots = inbox_roots or [
         DEFAULT_INBOX,
-        LEGACY_INBOX_RENAME,
-        LEGACY_INBOX,
-        STUDIO_FILES / "AutoEdit Inbox Archive",
         LOCAL_STAGING,
+        *machine_watch_dirs(),
     ]
     sessions: list[dict] = []
     for root in roots:
@@ -661,9 +657,9 @@ def watch(network_sources: list[str], inbox: str | None = None,
     inbox_p.mkdir(parents=True, exist_ok=True)
     srcs = [Path(s) for s in network_sources]
     cf = [Path(s) for s in (camera_forge_dirs or [])]
-    log(f"Camera Forge drops: {', '.join(map(str, cf)) or str(inbox_p)}")
-    log(f"Network sources: {', '.join(map(str, srcs)) or '(none — Zowie is monitor-only)'}")
-    log(f"BRAW SSD side door: {'on' if watch_braw_volumes else 'off'}")
+    log(f"Watch folders: {', '.join(map(str, cf)) or str(inbox_p)}")
+    log(f"Network sources: {', '.join(map(str, srcs)) or '(none)'}")
+    log(f"RAW volume side door: {'on' if watch_braw_volumes else 'off'}")
     log(f"Inbox: {inbox_p}")
     while True:
         try:

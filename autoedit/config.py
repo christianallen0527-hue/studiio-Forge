@@ -86,8 +86,8 @@ class Config:
     width: int = 1920
     height: int = 1080
     fps: int = 30
-    backend: str = "ffmpeg"          # "ffmpeg" (free) or "resolve" (Studio)
-    render: bool = True              # resolve backend: also render, or build-only
+    backend: str = "ffmpeg"          # "ffmpeg" preview render, or "apple" (Final Cut FCPXML)
+    render: bool = True              # apple backend: also bounce a preview movie
     grade: bool = False              # OFF — footage keeps its baked-in LUT (studio system owns the look)
     project_name: str = "AUTOEDITING FORGE"
     render_preset: str = "H.264 Master"
@@ -253,8 +253,10 @@ def load(path: str | Path) -> Config:
         raise ValueError(
             "At least one angle needs a mic (or enable switch.video_follows_audio "
             "to use each camera's embedded audio).")
-    if cfg.backend not in ("ffmpeg", "resolve"):
-        raise ValueError(f"output.backend must be 'ffmpeg' or 'resolve', got '{cfg.backend}'.")
+    if cfg.backend in ("fcp", "finalcut", "final_cut"):
+        cfg.backend = "apple"
+    if cfg.backend not in ("ffmpeg", "apple"):
+        raise ValueError(f"output.backend must be 'ffmpeg' or 'apple', got '{cfg.backend}'.")
     if cfg.vision_enabled not in ("off", "on", "auto", "true", "false", "0", "1"):
         raise ValueError(
             f"vision.enabled must be off|on (auto→on), got '{cfg.vision_enabled}'."

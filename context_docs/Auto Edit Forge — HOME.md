@@ -19,7 +19,7 @@ summary: Home base for the automated video editor (product UI name "EDITING FORG
 - [[Architecture & Pipeline]] — the stages, the modules, how footage becomes a finished cut
 - [[Footage Review Engine]] — the AI that **watches the clips before editing** (audio/orientation/usable) ⭐ the critical piece
 - [[EDITING FORGE UI]] — the powerful, beautiful interface (ember/forge look) + its API
-- [[Resolve & BRAW]] — DaVinci Resolve 21 integration (reads BRAW natively, renders timelines)
+- [[Resolve & BRAW]] — Apple Final Cut / Logic / Compressor finishing (Resolve removed)
 - [[Camera Forge Ingest]] — BRAW pull from Camera Forge; ZowieBox is monitor-only
 - [[Environment & Gotchas]] — paths, TCC quirks, ffmpeg, venv, Ollama — READ THIS before touching the code
 - [[Repo, Backup & Cloud]] — GitHub repo, the Desktop zip backup, phone/cloud access

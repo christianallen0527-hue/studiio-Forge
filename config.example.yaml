@@ -3,9 +3,8 @@
 # Every "angle" is one camera. Give the angle a `mic:` when a specific person's
 # isolated microphone belongs to that camera — that's what drives the switching.
 #
-# IMPORTANT: ffmpeg cannot read Blackmagic RAW (.braw). Record ProRes/H.264 on
-# the cameras, OR export ProRes proxies from DaVinci Resolve first, and point
-# `video:` at those files.
+# IMPORTANT: record ProRes/H.264, or export proxies first, and point
+# `video:` at those files. RAW camera originals need a decoder or proxy.
 
 angles:
   - name: host
@@ -63,10 +62,10 @@ output:
   height: 1080
   fps: 30
   # Rendering engine:
-  #   ffmpeg  = free, fully headless, but CANNOT read .braw (use ProRes/H.264)
-  #   resolve = drives your DaVinci Resolve Studio locally; reads .braw natively
-  backend: resolve
-  render: false            # resolve: false = build timeline to review; true = also render
+  #   apple  = write a Final Cut Pro FCPXML timeline + Logic stems
+  #   ffmpeg = bounce a preview movie directly
+  backend: apple
+  render: true             # apple: also bounce a preview movie for the UI
   project_name: AUTOEDITING FORGE
   render_preset: "H.264 Master"
 
